@@ -16,12 +16,15 @@
 module Main where
 
 import Circuit.Diff.Circuit (Diff, Diff', quadD, runDiff, pattern Diff)
-import Circuit.Machine (MooreT, fold, moore, scan)
 import Circuit.Stats
-  ( cov,
+  ( MooreT,
+    cov,
+    fold,
     gdiff,
     ma,
+    moore,
     reg1,
+    scan,
     std,
   )
 import Circuit.Stats.Diff

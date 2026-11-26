@@ -20,8 +20,7 @@
 
 module Main where
 
-import Circuit.Machine (scan)
-import Circuit.Stats (ma)
+import Circuit.Stats (ma, scan)
 import Circuit.Stats.Simulate (rvs)
 import Data.List (minimumBy)
 import Data.Ord (comparing)

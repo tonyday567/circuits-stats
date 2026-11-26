@@ -34,7 +34,7 @@ module Circuit.Stats.ODE
 where
 
 import Circuit.Diff (Diff, Diff', runDiff, pattern Diff)
-import Circuit.Machine (MooreT, moore)
+import Circuit.Stats (MooreT, moore)
 import Data.List (scanl')
 import NumHask.Prelude
 

@@ -1,3 +1,4 @@
+{-# LANGUAGE ExistentialQuantification #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE PatternSynonyms #-}
@@ -6,13 +7,13 @@
 {-# OPTIONS_GHC -Wno-pattern-namespace-specifier #-}
 
 -- | Streaming statistics and state-machine specialisations built on
--- 'Circuit.Machine.MooreT'.
+-- 'Circuit.Channel.MooreT'.
 --
--- The 'MooreT' carrier itself lives in "Circuit.Machine"; this module is the
+-- The 'MooreT' carrier itself lives in "Circuit.Channel"; this module is the
 -- box library: moving averages, standard deviations, regression, quantiles,
 -- delays, and related streaming combinators.
 --
--- 'fold' is re-exported from "Circuit.Machine" and is total (it returns
+-- 'fold' is re-exported from "Circuit.Channel" and is total (it returns
 -- 'Nothing' for an empty list). The statistical implementations in this module
 -- are the canonical @circuits-stats@ reference boxes.
 module Circuit.Stats
@@ -65,10 +66,11 @@ module Circuit.Stats
 where
 
 import Circuit.Category (id, (.))
-import Circuit.Machine (Moore (Moore), MooreT (..), before, fold, moore, scan)
+import Circuit.Channel (Channel (..), Moore)
 import Circuit.Mat.Field (inverseM)
 import Control.Applicative (liftA2, liftA3)
 import Control.Exception
+import Data.List (foldl')
 import Data.Map qualified as Map
 import Data.Sequence (Seq)
 import Data.Sequence qualified as Seq
@@ -79,6 +81,53 @@ import Harpie.Fixed qualified as Box
 import Harpie.Fixed.Generic qualified as F
 import Harpie.Shape qualified as S
 import NumHask.Prelude hiding (asum, diff, fold, id, last, (.), (|*))
+
+-- | A statistical process with its initial computation sealed beside a
+-- recurrent Channel. This local, pair-only abstraction supports the Applicative
+-- composition used by the statistics below; it is not a core re-export.
+data MooreT t arr i o = forall ch. MooreT (arr i ch) (Moore t ch arr i o)
+
+-- | Build a statistical process from its first-input computation, recurrent
+-- step, and observation.
+moore :: (a -> s) -> (s -> a -> s) -> (s -> b) -> MooreT (,) (->) a b
+moore i st ex = MooreT i (Channel (uncurry st) (((),) . ex))
+
+instance Functor (MooreT (,) (->) a) where
+  fmap f (MooreT i (Channel c e)) = MooreT i (Channel c (fmap f . e))
+
+instance Applicative (MooreT (,) (->) a) where
+  pure b = moore (const ()) (\_ _ -> ()) (const b)
+  MooreT i1 (Channel c1 e1) <*> MooreT i2 (Channel c2 e2) =
+    moore
+      (\a -> (i1 a, i2 a))
+      (\(s1, s2) a -> (c1 (s1, a), c2 (s2, a)))
+      (\(s1, s2) -> snd (e1 s1) (snd (e2 s2)))
+
+-- | Precompose a statistical process with a pure input map.
+before :: MooreT (,) (->) b c -> (a -> b) -> MooreT (,) (->) a c
+before (MooreT i (Channel c e)) f =
+  MooreT (i . f) (Channel (\(s, a) -> c (s, f a)) e)
+
+-- | Run the initial computation on the first input and ordinary commits
+-- thereafter, observing each resulting channel.
+scan :: MooreT (,) (->) a b -> [a] -> [b]
+scan (MooreT initial (Channel c e)) = go Nothing
+  where
+    go _ [] = []
+    go previous (a : as) =
+      let s = case previous of
+            Nothing -> initial a
+            Just channel -> c (channel, a)
+       in snd (e s) : go (Just s) as
+
+-- | Return the final observation, or 'Nothing' for empty input.
+fold :: MooreT (,) (->) a b -> [a] -> Maybe b
+fold (MooreT initial (Channel c e)) = fmap (snd . e) . foldl' advance Nothing
+  where
+    advance previous input =
+      Just $ case previous of
+        Nothing -> initial input
+        Just channel -> c (channel, input)
 
 -- | Run four mealy machines on the same input and combine their outputs.
 parWith4 :: (w -> x -> y -> z -> r) -> MooreT (,) (->) a w -> MooreT (,) (->) a x -> MooreT (,) (->) a y -> MooreT (,) (->) a z -> MooreT (,) (->) a r
@@ -407,11 +456,11 @@ alpha r =
 {-# INLINEABLE alpha #-}
 
 arrayify :: (S.KnownNats s) => MooreT (,) (->) a b -> MooreT (,) (->) (F.Array Vector s a) (F.Array Vector s b)
-arrayify (MooreT (Moore sInject sStep sEmit)) = moore inject step extract
+arrayify (MooreT sInject (Channel sStep sEmit)) = moore inject step extract
   where
     inject = fmap sInject
     step = F.zipWith (curry sStep)
-    extract = fmap sEmit
+    extract = fmap (snd . sEmit)
 
 -- | multiple regression
 --
