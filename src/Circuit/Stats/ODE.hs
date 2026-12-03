@@ -33,8 +33,8 @@ module Circuit.Stats.ODE
   )
 where
 
+import Circuit.Channel (Channel (..), Moore)
 import Circuit.Diff (Diff, Diff', runDiff, pattern Diff)
-import Circuit.Stats (MooreT, moore)
 import Data.List (scanl')
 import NumHask.Prelude
 
@@ -125,24 +125,39 @@ rk4 ::
   [s]
 rk4 f = scanl' (rk4Step f)
 
--- | A 'Moore' machine that performs Euler integration.
+-- | A visible-channel 'Moore' machine that performs Euler integration, paired
+-- with its first-input channel computation.
 --
--- Input is the step size @h@; output is the current state.  The first input
+-- Input is the step size @h@; output is the current state. The first input
 -- is used only to kick off the machine, so its value is ignored.
+--
+-- >>> import Circuit.Stats (scan)
+-- >>> let f = vectorField (\y -> y) :: Diff' Double Double
+-- >>> scan (eulerProcess f 1.0) [99, 0.1, 0.1]
+-- [1.0,1.1,1.2100000000000002]
+-- >>> scan (eulerProcess f 1.0) []
+-- []
 eulerProcess ::
   (Additive s, MultiplicativeAction s, Scalar s ~ h) =>
   Diff' s s ->
   s ->
-  MooreT (,) (->) h s
-eulerProcess f y0 = moore (const y0) (eulerStep f) id
+  (h -> s, Moore (,) s (->) h s)
+eulerProcess f y0 =
+  ( const y0,
+    Channel (\(y, h) -> eulerStep f y h) ((),)
+  )
 
--- | A 'Moore' machine that performs RK4 integration.
+-- | A visible-channel 'Moore' machine that performs RK4 integration, paired
+-- with its first-input channel computation.
 --
--- Input is the step size @h@; output is the current state.  The first input
+-- Input is the step size @h@; output is the current state. The first input
 -- is used only to kick off the machine, so its value is ignored.
 rk4Process ::
   (Additive s, Additive (Scalar s), DivisiveAction s, Scalar s ~ h) =>
   Diff' s s ->
   s ->
-  MooreT (,) (->) h s
-rk4Process f y0 = moore (const y0) (rk4Step f) id
+  (h -> s, Moore (,) s (->) h s)
+rk4Process f y0 =
+  ( const y0,
+    Channel (\(y, h) -> rk4Step f y h) ((),)
+  )

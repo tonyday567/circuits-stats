@@ -12,17 +12,17 @@ bug-reports: https://github.com/tonyday567/circuits-stats/issues
 synopsis: Statistical processes on top of circuits.
 description:
   @circuits-stats@ provides streaming statistics and other state-machine
-  specialisations built on the 'Circuit.Channel' carrier from @circuits@.
-  The pair-only statistical process composition is local to this package:
-  moving averages, standard deviations, quantiles, ODEs, differentiable
-  processes, and simulation helpers.
-  The local 'fold' runner returns 'Nothing' on empty input. The @circuits-stats-axioma@ test suite
-  contains regression oracles for the statistics, ODE integrators, quantiles,
-  and gradient runners.
+  specialisations built on visible 'Circuit.Channel.Channel' values from
+  @circuits@. Each process pairs a first-input channel computation with a
+  recurrent Moore machine; explicit combinators support input/output mapping,
+  serial composition, and parallel statistical composition without hiding the
+  channel. The local 'fold' runner returns 'Nothing' on empty input. The
+  @circuits-stats-axioma@ test suite contains regression oracles for the
+  statistics, ODE integrators, quantiles, and gradient runners.
   == Usage
   >>> import Circuit.Stats
   >>> import Data.Maybe (fromMaybe)
-  >>> fromMaybe (0/0) $ fold ((,) <$> ma 0.9 <*> std 0.9) [1..100]
+  >>> fromMaybe (0/0) $ fold (parWith (,) (ma 0.9) (std 0.9)) [1..100]
   (91.00265621044142,9.472822805289121)
 
 build-type: Simple

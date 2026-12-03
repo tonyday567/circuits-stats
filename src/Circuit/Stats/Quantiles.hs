@@ -17,6 +17,7 @@ module Circuit.Stats.Quantiles
   )
 where
 
+import Circuit.Channel (Channel (..), Moore)
 import Circuit.Stats
 import Data.List (sort)
 import Data.Maybe (listToMaybe)
@@ -115,8 +116,11 @@ exactQuantiles ps xs
     validProbability p = p >= 0 && p <= 1
 
 -- | Moore quantiles based on the t-digest library.
-quantiles :: Double -> [Double] -> MooreT (,) (->) Double [Double]
-quantiles r qs = moore inject step extract
+quantiles :: Double -> [Double] -> (Double -> OnlineTDigest, Moore (,) OnlineTDigest (->) Double [Double])
+quantiles r qs =
+  ( inject,
+    Channel (uncurry step) (((),) . extract)
+  )
   where
     step x a = onlineInsert a x
     inject a = onlineInsert a (emptyOnlineTDigest r)
@@ -127,8 +131,11 @@ quantiles r qs = moore inject step extract
 -- | Moore median using the t-digest algorithm.
 --
 -- The t-digest algorithm works best at extremes and can be unreliable in the centre.
-median :: Double -> MooreT (,) (->) Double Double
-median r = moore inject step extract
+median :: Double -> (Double -> OnlineTDigest, Moore (,) OnlineTDigest (->) Double Double)
+median r =
+  ( inject,
+    Channel (uncurry step) (((),) . extract)
+  )
   where
     step x a = onlineInsert a x
     inject a = onlineInsert a (emptyOnlineTDigest r)
@@ -172,8 +179,11 @@ onlineForceCompress (OnlineTDigest t n r) = OnlineTDigest t' 0 r
 -- * 0 if the current value is less than the current process median.
 --
 -- * 1 if the current value is greater than the current process median.
-digitize :: Double -> [Double] -> MooreT (,) (->) Double Int
-digitize r qs = moore inject step extract
+digitize :: Double -> [Double] -> (Double -> (OnlineTDigest, Double), Moore (,) (OnlineTDigest, Double) (->) Double Int)
+digitize r qs =
+  ( inject,
+    Channel (uncurry step) (((),) . extract)
+  )
   where
     step (x, _) a = (onlineInsert a x, a)
     inject a = (onlineInsert a (emptyOnlineTDigest r), a)
@@ -183,7 +193,7 @@ digitize r qs = moore inject step extract
         (OnlineTDigest t _ _) = onlineForceCompress x
         bucket' xs l' =
           fromMaybe 0
-            . fold (moore id (+) id)
+            . fold (dipure (+))
             $ ( \x' ->
                   if x' > l'
                     then 0
@@ -192,6 +202,6 @@ digitize r qs = moore inject step extract
               <$> xs
 
 -- | transform an input to a [0,1] signal, via digitalization.
-signalize :: Double -> [Double] -> MooreT (,) (->) Double Double
+signalize :: Double -> [Double] -> (Double -> (OnlineTDigest, Double), Moore (,) (OnlineTDigest, Double) (->) Double Double)
 signalize r qs' =
-  fmap (\x -> fromIntegral x / fromIntegral (length qs' + 1)) (digitize r qs')
+  after (\x -> fromIntegral x / fromIntegral (length qs' + 1)) (digitize r qs')

@@ -65,36 +65,22 @@ reify . encode = scan
 
 Proof sketch: `realise (FreeTrace body) [a0, a1, ...]` enters at `Right [a0, a1, ...]`, the body produces `Left (s0, [a1, ...], [b0])`, the type-trace feeds that back as `Left (...)`, and so on until the list is exhausted, at which point `Right (reverse bs)` exits. This is `scanl'` by construction.
 
-## encodeElem → Hyper (pointwise)
+## runMealy → Trace Either (pointwise)
 
-The primal form: encode a Mealy as a self-referential Hyper that processes one element per invocation. No list in the type. Observation is pointwise.
-
-```haskell
-import Circuit.Hyper (Hyper (..), encodeEither, runEither)
-
-encodeElem :: Mealy a b -> Hyper (Either a a -> b) (Either a a -> b)
-encodeElem (Mealy inject step extract) = encodeEither body
-  where
-    body (Right a)       = Left a          -- first call: seed state, output input
-    body (Left a)        = Right (extract s)  -- second call: extract from state
-      where s = ...     -- state lives in Hyper's continuation, not here
-```
-
-This version needs care — state persistence across calls requires the continuation to carry it. The simpler route:
+Run a Mealy pointwise with the existing Either trace runner. `Left` feeds back and `Right` exits; no `Hyper` encoding is needed.
 
 ```haskell
--- Run a Mealy pointwise by closing the Hyper knot manually
--- This uses encodeEither's pattern: recurse on Left until Right
+import Circuit.Traced (Trace (..))
+
 runMealy :: Mealy a b -> a -> b
-runMealy (Mealy inject step extract) a =
-  runEither (body a) (Right a)
+runMealy (Mealy inject _ extract) a =
+  trace body a
   where
-    body a0 s0 = case s0 of
-      Right a -> Left (inject a)          -- initialize
-      Left s  -> Right (extract s)        -- observe
+    body (Right a0) = Left (inject a0)       -- initialize
+    body (Left s) = Right (extract s)        -- observe
 ```
 
-But this loses state between calls. For persistent state, the pointwise form needs an external accumulator — which is what the list-shot `encode` provides naturally. The pointwise form is better seen as what the list-shot form reduces to internally: each element is one iteration of the Either trace.
+This loses state between calls. For persistent state, the pointwise form needs an external accumulator — which is what the list-shot `encode` provides naturally. The pointwise form is better seen as what the list-shot form reduces to internally: each element is one iteration of the Either trace.
 
 ## scan = scanl'
 

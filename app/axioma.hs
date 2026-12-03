@@ -12,17 +12,25 @@
 -- hand-derived references. P10 cross-checks a single-input scan against
 -- 'quadD' from @circuits-diff@ on a shared quadratic computation. P11 pins
 -- exact finite-sample order-statistic quantiles and their empty and
--- invalid-input behaviour.
+-- invalid-input behaviour. P12 pins the visible-channel lifecycle and explicit
+-- composition runners, including ODE's ignored first step size.
 module Main where
 
+import Circuit.Channel (Channel (..))
 import Circuit.Diff.Circuit (Diff, Diff', quadD, runDiff, pattern Diff)
 import Circuit.Stats
-  ( MooreT,
+  ( after,
+    alongside,
+    asum,
+    before,
     cov,
+    delay1,
     fold,
     gdiff,
+    identity,
     ma,
-    moore,
+    parWith,
+    pipe,
     reg1,
     scan,
     std,
@@ -34,10 +42,10 @@ import Circuit.Stats.Diff
     maDiffProcess,
     sqmaDiffProcess,
   )
-import Circuit.Stats.ODE (euler, rk4, vectorField)
+import Circuit.Stats.ODE (euler, eulerProcess, rk4, vectorField)
 import Circuit.Stats.Quantiles (exactMedian, exactQuantile, exactQuantiles, median, quantiles)
 import Data.List (last, sort)
-import NumHask.Prelude hiding (fold, last)
+import NumHask.Prelude hiding (asum, fold, last)
 import System.Exit (exitFailure, exitSuccess)
 
 main :: IO ()
@@ -54,7 +62,8 @@ main = do
         run "P8" p8,
         run "P9" p9,
         run "P10" p10,
-        run "P11" p11
+        run "P11" p11,
+        run "P12" p12
       ]
   if and results then exitSuccess else exitFailure
 
@@ -121,7 +130,7 @@ p6 = do
   let xs = [1, 2, 4 :: Double]
       d1 = scan (gdiff id (-)) xs
       d2 = scan (gdiff (const 0) (-)) xs
-      d3 = scan (moore (0,) (\(_, prev) a -> (prev, a)) fst) xs
+      d3 = scan (delay1 0) xs
   pure $ d1 == [1, 1, 2] && d2 == [0, 1, 2] && d3 == [0, 1, 2]
 
 -- | P7: Euler reproduces a hand recurrence; RK4 beats Euler on @y' = y@.
@@ -151,7 +160,7 @@ p8 = do
 -- | P9: gradient runners agree with hand-derived references.
 p9 :: IO Bool
 p9 = do
-  let m = moore id (+) id :: MooreT (,) (->) (Diff' (GradInputs Double) Double) (Diff' (GradInputs Double) Double)
+  let m = asum
       (_, g1) = gradFold m [1, 2, 3 :: Double]
       (_, g2) = diffScan (sqmaDiffProcess 0) [1, 2, 3 :: Double]
       (_, g3) = diffScan (maDiffProcess 0) [1, 2, 3 :: Double]
@@ -166,8 +175,12 @@ p10 :: IO Bool
 p10 = do
   let constD :: Double -> Diff' (GradInputs Double) Double
       constD x = Diff $ \_ -> (x, \_ -> zero)
-      quadProcess :: MooreT (,) (->) (Diff' (GradInputs Double) Double) (Diff' (GradInputs Double) Double)
-      quadProcess = moore id (\s _ -> s) (\s -> constD 2 * s * s + constD 3 * s + constD 5)
+      quadProcess =
+        ( id,
+          Channel
+            fst
+            (((),) . \s -> constD 2 * s * s + constD 3 * s + constD 5)
+        )
       (yDiff, gDiff) = gradFold quadProcess [1 :: Double]
       (yAD, pbAD) = runDiff quadD 1
       gradDiff = case gDiff 1 of
@@ -202,4 +215,30 @@ p11 = do
         exactQuantile (0 / 0) xs == Nothing,
         exactQuantiles [0.5, 1.1] xs == Nothing,
         exactQuantiles [] xs == Just []
+      ]
+
+-- | P12: first-input and post-commit observations survive the visible-channel
+-- migration, as do empty inputs and every explicit composition mode.
+p12 :: IO Bool
+p12 = do
+  let xs = [1, 2, 3 :: Double]
+      f = vectorField (\y -> y :: Double)
+      combined = scan (parWith (,) (ma 1) (std 1)) xs
+      serial = scan (pipe (delay1 0) asum) xs
+      independent = scan (alongside (ma 1) (ma 1)) (zip xs ((* 10) <$> xs))
+      mapped = scan (after negate (before asum (1 +))) xs
+      odeEmpty = scan (eulerProcess f 1) []
+      ode = scan (eulerProcess f 1) [99, 0.1]
+  pure $
+    and
+      [ scan asum xs == [1, 3, 6],
+        fold asum xs == Just 6,
+        null (scan asum ([] :: [Double])),
+        fold asum ([] :: [Double]) == Nothing,
+        combined == zip (scan (ma 1) xs) (scan (std 1) xs),
+        serial == [0, 1, 3],
+        independent == [(1, 10), (1.5, 15), (2, 20)],
+        mapped == [-2, -5, -9],
+        null odeEmpty,
+        ode == [1, 1.1]
       ]

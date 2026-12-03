@@ -1,24 +1,26 @@
 # circuits-stats
 
-`circuits-stats` provides streaming statistics as Moore machines. The
-constructors return `Circuit.Machine.MooreT` values from `circuits`, with the
-machine's state type hidden behind the `MooreT` wrapper.
+`circuits-stats` provides streaming statistics over visible-channel Moore
+machines. A statistical process is a pair
 
-`Circuit.Machine.moore` builds a machine from three functions:
+```haskell
+(a -> s, Moore (,) s (->) a b)
+```
 
-- `(a -> s)` **init**: convert the first input into the initial state.
-- `(s -> a -> s)` **step**: update state given prior state and new input.
-- `(s -> b)` **extract**: convert state to output.
+The first function computes the channel from the first input. The second value
+is a core `Circuit.Channel.Channel`: its commit leg handles later inputs and its
+emit leg observes the current channel. The channel type `s` stays visible.
 
-A sum, for example, is `moore id (+) id`: the first input initializes the
-sum, subsequent inputs extend it, and the current sum is the output.
+A sum, for example, is `dipure (+)` or `asum`. Its direct construction is
+`(id, Channel (uncurry (+)) (((),) . id))`: the first input initializes the sum,
+subsequent inputs extend it, and the current sum is the output.
 
 ## Circuits ecosystem relationship
 
 `circuits-stats` is a client of two packages:
 
-- `Circuit.Machine` from `circuits` supplies the state-machine representation
-  and its runners.
+- `Circuit.Channel` from `circuits` supplies the leg-bearing machine
+  representation. `Circuit.Stats` supplies the first-input scan/fold schedules.
 - `Circuit.Diff` from `circuits-diff` supplies the `Diff` carrier used by
   `Circuit.Stats.Diff` for reverse-mode gradients through scans and folds.
 
@@ -30,18 +32,23 @@ The statistical implementations (`online`, `ma`, `sqma`, `std`, `cov`,
 
 ## Moore machines
 
-The output of a Moore machine depends on its current state. Each input first
-updates the state through `step :: s -> a -> s`; `extract :: s -> b` then
-reads the output. The statistical constructors use
-`MooreT (,) (->) a b`, so machines with different hidden state types can be
-combined applicatively and run over the same input.
+The output of a Moore machine depends on its current channel. Each input after
+the first updates that channel through `commit`; `emit` then reads the output.
+Processes compose without hiding their channels:
+
+- `before` precomposes an input map and `after` maps observations.
+- `parWith` runs two processes on one input and combines their observations.
+- `pipe` composes serially, and `alongside` handles independent paired inputs.
+- `identity` is the latest-input process.
+
+These explicit combinators replace the old sealed wrapper's `Functor`,
+`Applicative`, `Category`, and `Tensor` instances.
 
 ## Usage
 
 Supply a decay function representing the relative weights of recent values
-versus older ones, in the manner of exponentially-weighted averages. The
-library attempts to be polymorphic in the statistic, which can be combined in
-applicative style.
+versus older ones, in the manner of exponentially-weighted averages. Statistics
+with different channel types can be combined explicitly with `parWith`.
 
 ```haskell
 import Prelude
@@ -50,17 +57,15 @@ import Circuit.Stats
 ```
 
 ```haskell
-fromMaybe (0/0) $ fold ((,) <$> ma 0.9 <*> std 0.9) [1..100::Double]
+fromMaybe (0/0) $ fold (parWith (,) (ma 0.9) (std 0.9)) [1..100::Double]
 ```
 
 ```
-(91.00265621044142,9.472822289121)
+(91.00265621044142,9.472822805289121)
 ```
 
-`Circuit.Stats` re-exports `MooreT`, `moore`, `before`, `scan`, and `fold`
-from `Circuit.Machine` as a convenience surface for statistical machines.
-`scan` returns one output per input. `fold` returns `Nothing` for an empty
-input list and `Just` the final output otherwise.
+`scan` returns one post-transition output per input. `fold` returns `Nothing`
+for an empty input list and `Just` the final output otherwise.
 
 ## Decay ⟜ what the decay rate is
 

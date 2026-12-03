@@ -2,7 +2,8 @@
 {-# LANGUAGE RebindableSyntax #-}
 {-# OPTIONS_GHC -Wno-pattern-namespace-specifier #-}
 
--- | Reverse-mode automatic differentiation through 'MooreT' scans and folds.
+-- | Reverse-mode automatic differentiation through visible-channel 'Moore'
+-- scans and folds.
 --
 -- A machine whose values use 'Circuit.Diff.Diff' as their carrier records the
 -- computation through every state transition. 'gradFold' returns the final
@@ -63,8 +64,9 @@ module Circuit.Stats.Diff
   )
 where
 
+import Circuit.Channel (Moore)
 import Circuit.Diff (Diff, Diff', runDiff, pattern Diff)
-import Circuit.Stats (Averager (..), MooreT, fold, ma, online, scan, sqma, std, pattern A)
+import Circuit.Stats (Averager (..), fold, ma, online, scan, sqma, std, pattern A)
 import Data.List (length)
 import Data.Vector.Unboxed qualified as VU
 import Harpie.Array (Array)
@@ -128,11 +130,11 @@ variables xs =
 -- | Fold a list through a differentiable Moore machine and return the final output
 -- together with a pullback through the entire fold.
 --
--- >>> let m = PS.asum :: PS.MooreT (,) (->) (Diff' (GradInputs Double) Double) (Diff' (GradInputs Double) Double); (y, g) = gradFold m [1,2,3] in (y, g 1)
+-- >>> let m = PS.asum; (y, g) = gradFold m [1,2,3 :: Double] in (y, g 1)
 -- (6.0,[1.0,1.0,1.0])
 gradFold ::
   (Additive a) =>
-  MooreT (,) (->) (Diff' (GradInputs a) a) (Diff' (GradInputs a) b) ->
+  (Diff' (GradInputs a) a -> ch, Moore (,) ch (->) (Diff' (GradInputs a) a) (Diff' (GradInputs a) b)) ->
   [a] ->
   (b, b -> [a])
 gradFold _ [] = error "gradFold: empty list"
@@ -147,11 +149,11 @@ gradFold m xs =
 -- outputs together with a pullback that maps a list of output cotangents
 -- (one per step) to input cotangents.
 --
--- >>> let m = PS.asum :: PS.MooreT (,) (->) (Diff' (GradInputs Double) Double) (Diff' (GradInputs Double) Double) in snd (gradScan m [1,2,3]) [1,1,1]
+-- >>> let m = PS.asum in snd (gradScan m [1,2,3 :: Double]) [1,1,1]
 -- [3.0,2.0,1.0]
 gradScan ::
   (Additive a) =>
-  MooreT (,) (->) (Diff' (GradInputs a) a) (Diff' (GradInputs a) b) ->
+  (Diff' (GradInputs a) a -> ch, Moore (,) ch (->) (Diff' (GradInputs a) a) (Diff' (GradInputs a) b)) ->
   [a] ->
   ([b], [b] -> [a])
 gradScan _ [] = ([], const [])
@@ -175,7 +177,7 @@ constant x = Diff (const (x, const zero))
 -- through the parameters.
 netFold ::
   (Additive p) =>
-  MooreT (,) (->) (Diff tag p a) (Diff tag p b) ->
+  (Diff tag p a -> ch, Moore (,) ch (->) (Diff tag p a) (Diff tag p b)) ->
   p ->
   [a] ->
   (b, b -> p)
@@ -189,7 +191,7 @@ netFold m p xs =
 -- pullback that maps output cotangents to parameter cotangents.
 netScan ::
   (Additive p) =>
-  MooreT (,) (->) (Diff tag p a) (Diff tag p b) ->
+  (Diff tag p a -> ch, Moore (,) ch (->) (Diff tag p a) (Diff tag p b)) ->
   p ->
   [a] ->
   ([b], [b] -> p)
@@ -210,28 +212,41 @@ onlineDiff ::
   (Additive p, Subtractive b, Divisive b) =>
   (Diff tag p a -> Diff tag p b) ->
   (Diff tag p b -> Diff tag p b) ->
-  MooreT (,) (->) (Diff tag p a) (Diff tag p b)
+  ( Diff tag p a -> Averager (Diff tag p b) (Diff tag p b),
+    Moore (,) (Averager (Diff tag p b) (Diff tag p b)) (->) (Diff tag p a) (Diff tag p b)
+  )
 onlineDiff = online
 
 -- | Differentiable moving average with a learnable decay parameter.
 maDiff ::
   (Additive p, Subtractive b, Divisive b) =>
   Diff tag p b ->
-  MooreT (,) (->) (Diff tag p b) (Diff tag p b)
+  ( Diff tag p b -> Averager (Diff tag p b) (Diff tag p b),
+    Moore (,) (Averager (Diff tag p b) (Diff tag p b)) (->) (Diff tag p b) (Diff tag p b)
+  )
 maDiff = ma
 
 -- | Differentiable squared moving average with a learnable decay parameter.
 sqmaDiff ::
   (Additive p, Subtractive b, Divisive b) =>
   Diff tag p b ->
-  MooreT (,) (->) (Diff tag p b) (Diff tag p b)
+  ( Diff tag p b -> Averager (Diff tag p b) (Diff tag p b),
+    Moore (,) (Averager (Diff tag p b) (Diff tag p b)) (->) (Diff tag p b) (Diff tag p b)
+  )
 sqmaDiff = sqma
 
 -- | Differentiable standard deviation with a learnable decay parameter.
 stdDiff ::
   (Subtractive p, ExpField b) =>
   Diff tag p b ->
-  MooreT (,) (->) (Diff tag p b) (Diff tag p b)
+  ( Diff tag p b -> (Averager (Diff tag p b) (Diff tag p b), Averager (Diff tag p b) (Diff tag p b)),
+    Moore
+      (,)
+      (Averager (Diff tag p b) (Diff tag p b), Averager (Diff tag p b) (Diff tag p b))
+      (->)
+      (Diff tag p b)
+      (Diff tag p b)
+  )
 stdDiff = std
 
 -- ---------------------------------------------------------------------------
