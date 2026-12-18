@@ -77,9 +77,9 @@ import Data.Sequence qualified as Seq
 import Data.Text (Text)
 import Data.Vector (Vector)
 import GHC.TypeLits
-import Harpie.Fixed qualified as Box
-import Harpie.Fixed.Generic qualified as F
-import Harpie.Shape qualified as S
+import NumHask.Array.Fixed qualified as Box
+import NumHask.Array.Fixed.Generic qualified as F
+import NumHask.Array.Shape qualified as S
 import NumHask.Prelude hiding (asum, diff, fold, id, last, (.), (|*))
 
 -- | The identity process. Its channel is the latest input.
@@ -216,7 +216,7 @@ fromBox (Box.Array v) = F.Array v
 -- >>> import Data.Maybe (fromMaybe)
 -- >>> import Circuit.Stats.Simulate
 -- >>> import Data.Vector (Vector)
--- >>> import Harpie.Fixed.Generic qualified as F
+-- >>> import NumHask.Array.Fixed.Generic qualified as F
 -- >>> let fold' p = fromMaybe (error "fold': empty input") . fold p
 -- >>> g <- create
 -- >>> xs0 <- rvs g 10000

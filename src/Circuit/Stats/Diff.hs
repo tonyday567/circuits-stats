@@ -69,8 +69,8 @@ import Circuit.Diff (Diff, Diff', runDiff, pattern Diff)
 import Circuit.Stats (Averager (..), fold, ma, online, scan, sqma, std, pattern A)
 import Data.List (length)
 import Data.Vector.Unboxed qualified as VU
-import Harpie.Array (Array)
-import Harpie.Array qualified as HA
+import NumHask.Array (Array)
+import NumHask.Array qualified as HA
 import NumHask.Prelude hiding (fold, length)
 
 -- $setup
@@ -80,7 +80,7 @@ import NumHask.Prelude hiding (fold, length)
 -- | A length-indexed array used as the AD parameter for a scan.
 --
 -- The array stores one cotangent slot per input element.  Addition and
--- subtraction are pointwise over the underlying 'Harpie.Array.Array'.
+-- subtraction are pointwise over the underlying 'NumHask.Array'.
 newtype GradInputs a = GradInputs
   { unGradInputs :: Array a
   }
