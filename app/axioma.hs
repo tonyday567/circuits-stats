@@ -179,7 +179,11 @@ p10 = do
         ( id,
           Channel
             fst
-            (((),) . \s -> constD 2 * s * s + constD 3 * s + constD 5)
+            ( \s ->
+                ( s,
+                  constD 2 * s * s + constD 3 * s + constD 5
+                )
+            )
         )
       (yDiff, gDiff) = gradFold quadProcess [1 :: Double]
       (yAD, pbAD) = runDiff quadD 1

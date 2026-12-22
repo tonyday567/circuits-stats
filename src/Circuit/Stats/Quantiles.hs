@@ -119,7 +119,7 @@ exactQuantiles ps xs
 quantiles :: Double -> [Double] -> (Double -> OnlineTDigest, Moore (,) OnlineTDigest (->) Double [Double])
 quantiles r qs =
   ( inject,
-    Channel (uncurry step) (((),) . extract)
+    Channel (uncurry step) (\ch -> (ch, extract ch))
   )
   where
     step x a = onlineInsert a x
@@ -134,7 +134,7 @@ quantiles r qs =
 median :: Double -> (Double -> OnlineTDigest, Moore (,) OnlineTDigest (->) Double Double)
 median r =
   ( inject,
-    Channel (uncurry step) (((),) . extract)
+    Channel (uncurry step) (\ch -> (ch, extract ch))
   )
   where
     step x a = onlineInsert a x
@@ -182,7 +182,7 @@ onlineForceCompress (OnlineTDigest t n r) = OnlineTDigest t' 0 r
 digitize :: Double -> [Double] -> (Double -> (OnlineTDigest, Double), Moore (,) (OnlineTDigest, Double) (->) Double Int)
 digitize r qs =
   ( inject,
-    Channel (uncurry step) (((),) . extract)
+    Channel (uncurry step) (\ch -> (ch, extract ch))
   )
   where
     step (x, _) a = (onlineInsert a x, a)

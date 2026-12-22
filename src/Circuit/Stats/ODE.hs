@@ -144,7 +144,7 @@ eulerProcess ::
   (h -> s, Moore (,) s (->) h s)
 eulerProcess f y0 =
   ( const y0,
-    Channel (\(y, h) -> eulerStep f y h) ((),)
+    Channel (\(y, h) -> eulerStep f y h) (\c -> (c, c))
   )
 
 -- | A visible-channel 'Moore' machine that performs RK4 integration, paired
@@ -159,5 +159,5 @@ rk4Process ::
   (h -> s, Moore (,) s (->) h s)
 rk4Process f y0 =
   ( const y0,
-    Channel (\(y, h) -> rk4Step f y h) ((),)
+    Channel (\(y, h) -> rk4Step f y h) (\c -> (c, c))
   )

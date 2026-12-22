@@ -84,7 +84,7 @@ import NumHask.Prelude hiding (asum, diff, fold, id, last, (.), (|*))
 
 -- | The identity process. Its channel is the latest input.
 identity :: (a -> a, Moore (,) a (->) a a)
-identity = (id, Channel snd ((),))
+identity = (id, Channel snd (\c -> (c, c)))
 
 -- | Compose two processes serially. The second initial computation observes
 -- the first process's initial channel; later ticks use the fresh first channel
@@ -104,7 +104,7 @@ pipe (initial1, Channel commit1 emit1) (initial2, Channel commit2 emit2) =
     commit ((s, t), a) =
       let s' = commit1 (s, a)
        in (s', commit2 (t, snd (emit1 s')))
-    emit2' = emit2 . snd
+    emit2' (s, t) = ((s, t), snd (emit2 t))
 
 -- | Run two processes on independent components of a paired input.
 alongside ::
@@ -115,7 +115,7 @@ alongside (initial1, Channel commit1 emit1) (initial2, Channel commit2 emit2) =
   ( \(a, c) -> (initial1 a, initial2 c),
     Channel
       (\((s, t), (a, c)) -> (commit1 (s, a), commit2 (t, c)))
-      (\(s, t) -> ((), (snd (emit1 s), snd (emit2 t))))
+      (\ch@(s, t) -> (ch, (snd (emit1 s), snd (emit2 t))))
   )
 
 -- | Precompose a process with a pure input map.
@@ -145,7 +145,7 @@ parWith f (initial1, Channel c1 e1) (initial2, Channel c2 e2) =
   ( \a -> (initial1 a, initial2 a),
     Channel
       (\((s, t), a) -> (c1 (s, a), c2 (t, a)))
-      (\(s, t) -> ((), f (snd (e1 s)) (snd (e2 t))))
+      (\ch@(s, t) -> (ch, f (snd (e1 s)) (snd (e2 t))))
   )
 
 -- | Run three processes on the same input and combine their observations.
@@ -159,7 +159,7 @@ parWith3 f (initial1, Channel c1 e1) (initial2, Channel c2 e2) (initial3, Channe
   ( \a -> (initial1 a, initial2 a, initial3 a),
     Channel
       (\((s, t, u), a) -> (c1 (s, a), c2 (t, a), c3 (u, a)))
-      (\(s, t, u) -> ((), f (snd (e1 s)) (snd (e2 t)) (snd (e3 u))))
+      (\ch@(s, t, u) -> (ch, f (snd (e1 s)) (snd (e2 t)) (snd (e3 u))))
   )
 
 -- | Run four processes on the same input and combine their observations.
@@ -174,7 +174,7 @@ parWith4 f (initial1, Channel c1 e1) (initial2, Channel c2 e2) (initial3, Channe
   ( \a -> (initial1 a, initial2 a, initial3 a, initial4 a),
     Channel
       (\((s, t, u, v), a) -> (c1 (s, a), c2 (t, a), c3 (u, a), c4 (v, a)))
-      (\(s, t, u, v) -> ((), f (snd (e1 s)) (snd (e2 t)) (snd (e3 u)) (snd (e4 v))))
+      (\ch@(s, t, u, v) -> (ch, f (snd (e1 s)) (snd (e2 t)) (snd (e3 u)) (snd (e4 v))))
   )
 
 -- | Run the initial computation on the first input and ordinary commits
@@ -249,7 +249,7 @@ instance Exception ProcessStatsError
 -- | Create a process from a pure binary operation. The first input is both
 -- channel and observation.
 dipure :: (a -> a -> a) -> (a -> a, Moore (,) a (->) a a)
-dipure f = (id, Channel (uncurry f) ((),))
+dipure f = (id, Channel (uncurry f) (\c -> (c, c)))
 
 -- | Most common statistics are averages, which are some sort of aggregation of values (sum) and some sort of sample size (count).
 newtype Averager a b = Averager
@@ -319,7 +319,7 @@ av_ (A s c) def = bool def (s / c) (c == zero)
 online :: (Divisive b, Additive b) => (a -> b) -> (b -> b) -> (a -> Averager b b, Moore (,) (Averager b b) (->) a b)
 online f g =
   ( intract,
-    Channel (uncurry step) (((),) . av)
+    Channel (uncurry step) (\ch -> (ch, av ch))
   )
   where
     intract a = A (f a) one
@@ -524,7 +524,7 @@ beta ::
   )
 beta r =
   ( inject,
-    Channel (uncurry step) (((),) . extract)
+    Channel (uncurry step) (\ch -> (ch, extract ch))
   )
   where
     -- extract :: Averager (RegressionState n a) a -> (F.Array Vector '[n] a)
@@ -579,7 +579,7 @@ arrayify (sInject, Channel sStep sEmit) =
   ( fmap sInject,
     Channel
       (\(cs, as) -> F.zipWith (curry sStep) cs as)
-      (\cs -> ((), fmap (snd . sEmit) cs))
+      (\cs -> (cs, fmap (snd . sEmit) cs))
   )
 
 -- | multiple regression
@@ -613,7 +613,7 @@ asum = dipure (+)
 
 -- | constant process
 aconst :: b -> (a -> (), Moore (,) () (->) a b)
-aconst b = (const (), Channel (\((), _) -> ()) (((),) . const b))
+aconst b = (const (), Channel (\((), _) -> ()) (\ch -> (ch, b)))
 
 -- | most recent value
 last :: (a -> a, Moore (,) a (->) a a)
@@ -621,11 +621,11 @@ last = identity
 
 -- | most recent value if it exists, previous value otherwise.
 maybeLast :: a -> (Maybe a -> a, Moore (,) a (->) (Maybe a) a)
-maybeLast def = (fromMaybe def, Channel (uncurry fromMaybe) ((),))
+maybeLast def = (fromMaybe def, Channel (uncurry fromMaybe) (\c -> (c, c)))
 
 -- | delay input values by 1
 delay1 :: a -> (a -> (a, a), Moore (,) (a, a) (->) a a)
-delay1 x0 = ((x0,), Channel (\((_, x), a) -> (x, a)) (((),) . fst))
+delay1 x0 = ((x0,), Channel (\((_, x), a) -> (x, a)) (\ch -> (ch, fst ch)))
 
 -- | delays values by n steps
 --
@@ -647,7 +647,7 @@ delay ::
   (a -> Seq a, Moore (,) (Seq a) (->) a a)
 delay x0 =
   ( inject,
-    Channel (uncurry step) (((),) . extract)
+    Channel (uncurry step) (\ch -> (ch, extract ch))
   )
   where
     inject a = Seq.fromList x0 Seq.|> a
@@ -660,7 +660,7 @@ delay x0 =
 
 -- | a moving window of a's, most recent at the front of the sequence
 window :: Int -> (a -> Seq a, Moore (,) (Seq a) (->) a (Seq.Seq a))
-window n = (Seq.singleton, Channel (uncurry step) ((),))
+window n = (Seq.singleton, Channel (uncurry step) (\c -> (c, c)))
   where
     step xs x = Seq.take n (x Seq.<| xs)
 {-# INLINEABLE window #-}
@@ -672,35 +672,35 @@ window n = (Seq.singleton, Channel (uncurry step) ((),))
 diff :: (a -> a -> b) -> (a -> (a, a), Moore (,) (a, a) (->) a b)
 diff f =
   ( \a -> (a, undefined),
-    Channel (\((curr, _), a) -> (a, curr)) (((),) . \(curr, prev) -> f curr prev)
+    Channel (\((curr, _), a) -> (a, curr)) (\ch@(curr, prev) -> (ch, f curr prev))
   )
 
 -- | generalised diff function.
 gdiff :: (a -> b) -> (a -> a -> b) -> (a -> (b, a), Moore (,) (b, a) (->) a b)
 gdiff d0 d =
   ( \a -> (d0 a, a),
-    Channel (\((_, a'), a) -> (d a a', a)) (((),) . fst)
+    Channel (\((_, a'), a) -> (d a a', a)) (\ch -> (ch, fst ch))
   )
 
 -- | Unchanged since last time.
 same :: (Eq b) => (a -> b) -> (a -> (Bool, b), Moore (,) (Bool, b) (->) a Bool)
 same f =
   ( \a -> (True, f a),
-    Channel (\((s, x), a) -> (s && f a == x, x)) (((),) . fst)
+    Channel (\((s, x), a) -> (s && f a == x, x)) (\ch -> (ch, fst ch))
   )
 
 -- | Count observed values
 countM :: (Ord a) => (a -> Map.Map a Int, Moore (,) (Map.Map a Int) (->) a (Map.Map a Int))
 countM =
   ( (`Map.singleton` 1),
-    Channel (\(m, k) -> Map.insertWith (+) k 1 m) ((),)
+    Channel (\(m, k) -> Map.insertWith (+) k 1 m) (\c -> (c, c))
   )
 
 -- | Sum values of a key-value pair.
 sumM :: (Ord a, Additive b) => ((a, b) -> Map.Map a b, Moore (,) (Map.Map a b) (->) (a, b) (Map.Map a b))
 sumM =
   ( uncurry Map.singleton,
-    Channel (\(m, (k, v)) -> Map.insertWith (+) k v m) ((),)
+    Channel (\(m, (k, v)) -> Map.insertWith (+) k v m) (\c -> (c, c))
   )
 
 -- | A rough Median.
@@ -722,7 +722,7 @@ onlineL1 ::
   (a -> Medianer b b, Moore (,) (Medianer b b) (->) a b)
 onlineL1 i d f g =
   ( inject,
-    Channel (uncurry step) (((),) . extract)
+    Channel (uncurry step) (\ch -> (ch, extract ch))
   )
   where
     inject a = let s = abs (f a) in Medianer s one (i * s)
