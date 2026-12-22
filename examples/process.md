@@ -70,7 +70,7 @@ Proof sketch: `realise (FreeTrace body) [a0, a1, ...]` enters at `Right [a0, a1,
 Run a Mealy pointwise with the existing Either trace runner. `Left` feeds back and `Right` exits; no `Hyper` encoding is needed.
 
 ```haskell
-import Circuit.Traced (Trace (..))
+import Circuit.Trace (Trace (..))
 
 runMealy :: Mealy a b -> a -> b
 runMealy (Mealy inject _ extract) a =
@@ -150,6 +150,6 @@ This is why Mealy pairs naturally with `Either` as a Trace tensor but not with `
 
 1. **The `encode` name.** `realise`, `encode`, `run`, `lower` are all interpreters — they close a delayed structure. A single class `Encode arr t code` where `encode :: FreeTrace t arr a b -> code a b` would unify them. `encode @(->) @Either @Mealy` would be the identity. `encode @Mealy @Either @(FreeTrace Either (->))` would be the list-shot encoding shown here. The triangle `realise . encode = scan` becomes `lower . encode . encode = scan` which is ugly — the class needs careful design.
 
-2. **Where does the Trace instance live?** Mealy is standalone and doesn't depend on circuits. `Trace Mealy Either` needs `Trace` from `Circuit.Traced`. This creates a dependency in one direction. Options: (a) provide the instance in circuits (but circuits doesn't depend on mealy), (b) provide it in a bridge package, (c) keep it as example-only code in this card. Currently it's (c) — the instance is shown here but doesn't live in either library.
+2. **Where does the Trace instance live?** Mealy is standalone and doesn't depend on circuits. `Trace Mealy Either` needs `Trace` from `Circuit.Trace`. This creates a dependency in one direction. Options: (a) provide the instance in circuits (but circuits doesn't depend on mealy), (b) provide it in a bridge package, (c) keep it as example-only code in this card. Currently it's (c) — the instance is shown here but doesn't live in either library.
 
 3. **Pointwise encoding.** The list-shot `encode` handles the list externally. A pointwise `encode` that gives `FreeTrace Either (->) a b` (element-at-a-time, state hidden in the FreeTrace) would be cleaner for circuit composition but requires the caller to drive input one element per `realise` call. Which pattern is more useful depends on whether you're composing with other circuits or just observing the Mealy.
